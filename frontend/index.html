@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriScan — Food Health Analyzer</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: DM Serif Display + DM Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"DM Serif Display"', 'serif'],
+            sans:  ['"DM Sans"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50:  '#f0fdf4',
+              100: '#dcfce7',
+              200: '#bbf7d0',
+              400: '#4ade80',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+              800: '#166534',
+              900: '#14532d',
+            },
+            stone: {
+              50:  '#fafaf9',
+              100: '#f5f5f4',
+              200: '#e7e5e4',
+              300: '#d6d3d1',
+              400: '#a8a29e',
+              500: '#78716c',
+              600: '#57534e',
+              700: '#44403c',
+              800: '#292524',
+              900: '#1c1917',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body { font-family: 'DM Sans', sans-serif; }
+    .font-serif { font-family: 'DM Serif Display', serif; }
+
+    /* Score ring animation */
+    @keyframes fillRing {
+      from { stroke-dashoffset: 283; }
+      to   { stroke-dashoffset: var(--target-offset); }
+    }
+    .ring-anim { animation: fillRing 1s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+
+    /* Slide-in */
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .slide-up { animation: slideUp 0.35s ease forwards; }
+
+    /* Fade */
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+    .fade-in { animation: fadeIn 0.25s ease forwards; }
+
+    /* Pill badge */
+    .badge-safe    { background: #dcfce7; color: #15803d; }
+    .badge-neutral { background: #f5f5f4; color: #44403c; }
+    .badge-harmful { background: #fee2e2; color: #b91c1c; }
+    .badge-unknown { background: #fef9c3; color: #854d0e; }
+
+    /* Score colour classes */
+    .score-high   { color: #16a34a; }
+    .score-mid    { color: #d97706; }
+    .score-low    { color: #dc2626; }
+
+    /* Textarea focus ring */
+    textarea:focus { outline: none; box-shadow: 0 0 0 3px rgba(34,197,94,0.25); }
+
+    /* Scrollbar thin */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 4px; }
+
+    /* Modal backdrop blur */
+    #modal-backdrop { backdrop-filter: blur(4px); }
+
+    /* History bar fill */
+    .bar-fill { transition: width 0.6s cubic-bezier(0.4,0,0.2,1); }
+  </style>
+</head>
+
+<body class="bg-stone-50 text-stone-800 min-h-full">
+
+<!-- ═══════════════════════════════════════════════ NAV ═══ -->
+<nav class="sticky top-0 z-40 bg-white/80 backdrop-blur border-b border-stone-200">
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+    <!-- Logo -->
+    <a href="#" class="flex items-center gap-2">
+      <span class="text-2xl">🥦</span>
+      <span class="font-serif text-lg text-stone-900 leading-none">NutriScan</span>
+    </a>
+
+    <!-- Auth buttons (guest) / user pill (logged in) -->
+    <div id="nav-guest" class="flex items-center gap-2">
+      <button onclick="openModal('login')"
+        class="text-sm font-medium text-stone-600 hover:text-stone-900 px-3 py-1.5 rounded-lg hover:bg-stone-100 transition">
+        Sign in
+      </button>
+      <button onclick="openModal('register')"
+        class="text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white px-4 py-1.5 rounded-lg transition">
+        Get started
+      </button>
+    </div>
+
+    <div id="nav-user" class="hidden items-center gap-3">
+      <span class="text-sm text-stone-500">Good day, <strong id="nav-username" class="text-stone-800"></strong></span>
+      <button onclick="doLogout()"
+        class="text-sm text-stone-400 hover:text-red-500 transition">Sign out</button>
+    </div>
+  </div>
+</nav>
+
+
+<!-- ═══════════════════════════════════════════════ MAIN ═══ -->
+<main class="max-w-5xl mx-auto px-4 sm:px-6 py-10">
+
+  <!-- Hero -->
+  <div class="mb-10 text-center">
+    <h1 class="font-serif text-4xl sm:text-5xl text-stone-900 mb-3 leading-tight">
+      Know what's <em>really</em><br/>in your food.
+    </h1>
+    <p class="text-stone-500 text-base max-w-md mx-auto">
+      Paste an ingredient list or snap a label — get an instant health breakdown powered by our additives database.
+    </p>
+  </div>
+
+  <!-- Daily Score Banner (logged-in only) -->
+  <div id="daily-banner" class="hidden mb-8 slide-up">
+    <div class="bg-white border border-stone-200 rounded-2xl p-5 flex flex-col sm:flex-row items-center gap-5 shadow-sm">
+      <!-- Ring -->
+      <div class="relative flex-shrink-0">
+        <svg class="w-20 h-20 -rotate-90" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="45" fill="none" stroke="#e7e5e4" stroke-width="8"/>
+          <circle id="daily-ring" cx="50" cy="50" r="45" fill="none"
+            stroke="#22c55e" stroke-width="8"
+            stroke-linecap="round"
+            stroke-dasharray="283"
+            stroke-dashoffset="283"/>
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center rotate-90">
+          <span id="daily-score-num" class="font-serif text-xl font-bold text-stone-900"></span>
+          <span class="text-xs text-stone-400 -mt-0.5">/10</span>
+        </div>
+      </div>
+      <!-- Text -->
+      <div class="text-center sm:text-left">
+        <p class="text-xs font-semibold uppercase tracking-widest text-brand-600 mb-1">Today's Day Score</p>
+        <p id="daily-label" class="text-stone-700 text-sm"></p>
+        <p id="daily-sub" class="text-stone-400 text-xs mt-0.5"></p>
+      </div>
+      <!-- Spacer -->
+      <div class="sm:ml-auto"></div>
+      <!-- Scroll to history -->
+      <button onclick="document.getElementById('history-section').scrollIntoView({behavior:'smooth'})"
+        class="text-xs font-semibold text-brand-700 hover:text-brand-900 border border-brand-200 bg-brand-50 hover:bg-brand-100 px-4 py-2 rounded-xl transition">
+        View history ↓
+      </button>
+    </div>
+  </div>
+
+  <!-- ─── Analyzer Card ─── -->
+  <div class="bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden">
+
+    <!-- Upload zone -->
+    <div id="upload-zone"
+      class="relative m-4 border-2 border-dashed border-stone-200 rounded-xl p-6 text-center cursor-pointer hover:border-brand-400 hover:bg-brand-50/50 transition group">
+      <input type="file" id="image-upload" accept="image/png,image/jpeg,image/webp"
+        class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+        onchange="handleImageUpload(event)"/>
+      <div class="text-2xl mb-1 group-hover:scale-110 transition-transform">📸</div>
+      <p id="upload-status" class="text-sm font-medium text-stone-500">
+        Click or drag a nutrition label photo here
+      </p>
+      <p class="text-xs text-stone-400 mt-0.5">JPG · PNG · WEBP</p>
+    </div>
+
+    <div class="flex items-center gap-3 px-6 mb-3">
+      <div class="flex-1 h-px bg-stone-100"></div>
+      <span class="text-xs font-semibold text-stone-400 uppercase tracking-wider">or</span>
+      <div class="flex-1 h-px bg-stone-100"></div>
+    </div>
+
+    <!-- Text input -->
+    <div class="px-4 pb-4">
+      <textarea id="ingredient-input" rows="4"
+        placeholder="e.g. Carbonated Water, Sugar, E150d, E338, E330, Caffeine…"
+        class="w-full text-sm text-stone-700 placeholder-stone-300 bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 resize-none transition focus:border-brand-400 focus:bg-white">
+      </textarea>
+    </div>
+
+    <!-- Analyze button -->
+    <div class="px-4 pb-5">
+      <button id="analyze-btn" onclick="analyzeIngredients()"
+        class="w-full bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 text-white font-semibold text-sm rounded-xl py-3.5 transition flex items-center justify-center gap-2">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3.104a9 9 0 1 1 0 17.792M12 8v4l2.5 2.5"/>
+        </svg>
+        Analyze Health Score
+      </button>
+    </div>
+  </div>
+
+  <!-- ─── Results ─── -->
+  <div id="results" class="hidden mt-8 slide-up space-y-5">
+
+    <!-- Score + stats row -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+
+      <!-- Big score card -->
+      <div class="col-span-2 bg-white border border-stone-200 rounded-2xl p-5 flex items-center gap-5 shadow-sm">
+        <div class="relative flex-shrink-0">
+          <svg class="w-20 h-20 -rotate-90" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="45" fill="none" stroke="#e7e5e4" stroke-width="8"/>
+            <circle id="result-ring" cx="50" cy="50" r="45" fill="none"
+              stroke="#22c55e" stroke-width="8" stroke-linecap="round"
+              stroke-dasharray="283" stroke-dashoffset="283"/>
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center rotate-90">
+            <span id="result-score-num" class="font-serif text-xl font-bold text-stone-900">—</span>
+            <span class="text-xs text-stone-400 -mt-0.5">/10</span>
+          </div>
+        </div>
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-widest text-stone-400 mb-1">Health Score</p>
+          <p id="result-label" class="text-base font-semibold text-stone-700"></p>
+          <p class="text-xs text-stone-400 mt-0.5" id="result-total-line"></p>
+        </div>
+      </div>
+
+      <!-- Safe -->
+      <div class="bg-white border border-stone-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+        <p class="text-xs font-semibold uppercase tracking-widest text-brand-600 mb-2">Safe</p>
+        <p id="stat-safe" class="font-serif text-3xl text-stone-900">0</p>
+        <div id="bar-safe" class="mt-2 h-1.5 rounded-full bg-stone-100">
+          <div class="h-full rounded-full bg-brand-400 bar-fill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <!-- Harmful -->
+      <div class="bg-white border border-stone-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+        <p class="text-xs font-semibold uppercase tracking-widest text-red-500 mb-2">Harmful</p>
+        <p id="stat-harmful" class="font-serif text-3xl text-stone-900">0</p>
+        <div id="bar-harmful" class="mt-2 h-1.5 rounded-full bg-stone-100">
+          <div class="h-full rounded-full bg-red-400 bar-fill" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ingredient list -->
+    <div class="bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-stone-100">
+        <h2 class="font-semibold text-stone-800 text-sm">Ingredient Breakdown</h2>
+      </div>
+      <div id="ingredient-list" class="divide-y divide-stone-100"></div>
+    </div>
+    
+    <!-- AI Insights (Health Summary & Alternatives) -->
+    <div id="ai-insights" class="bg-brand-50 border border-brand-200 rounded-2xl shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-brand-200 bg-brand-100">
+        <h2 class="font-semibold text-brand-900 text-sm flex items-center gap-2">✨ AI Dietitian Insights</h2>
+      </div>
+      <div class="p-5 space-y-4">
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-widest text-brand-700 mb-1">Health Summary</h3>
+          <p id="ai-health-summary" class="text-sm text-stone-700 leading-relaxed"></p>
+        </div>
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-widest text-brand-700 mb-1">Smart Alternatives</h3>
+          <p id="ai-alternatives" class="text-sm text-stone-700 leading-relaxed"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ask the Dietitian Chat -->
+    <div class="bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-stone-100 bg-stone-50">
+        <h2 class="font-semibold text-stone-800 text-sm flex items-center gap-2">💬 Ask the Dietitian</h2>
+      </div>
+      <div class="p-5">
+        <div id="chat-history" class="space-y-3 mb-4 max-h-48 overflow-y-auto text-sm">
+          <div class="text-stone-500 italic">Ask any questions about this scanned item!</div>
+        </div>
+        <div class="flex gap-2">
+          <input type="text" id="chat-input" placeholder="E.g. Why is E150d bad?" 
+            class="flex-1 text-sm bg-stone-50 border border-stone-200 rounded-xl px-4 py-2 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition"
+            onkeydown="if(event.key==='Enter')sendChatMessage()"/>
+          <button onclick="sendChatMessage()" id="chat-btn"
+            class="bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm rounded-xl px-4 py-2 transition">
+            Ask
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── Today's History (logged-in) ─── -->
+  <div id="history-section" class="hidden mt-10 slide-up">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-serif text-2xl text-stone-900">Today's Scans</h2>
+      <div class="flex items-center gap-3">
+        <span id="history-count" class="text-sm text-stone-400"></span>
+        <button onclick="getWeeklySummary()" id="weekly-btn"
+          class="text-xs font-semibold bg-brand-100 text-brand-800 hover:bg-brand-200 px-3 py-1.5 rounded-lg transition">
+          ✨ Weekly Analysis
+        </button>
+      </div>
+    </div>
+    
+    <div id="weekly-summary-container" class="hidden mb-6 bg-brand-50 border border-brand-200 rounded-2xl p-5 shadow-sm">
+      <h3 class="text-xs font-semibold uppercase tracking-widest text-brand-700 mb-2 flex items-center gap-1">✨ Dietitian's Weekly Report</h3>
+      <p id="weekly-summary-text" class="text-sm text-stone-700 leading-relaxed whitespace-pre-line"></p>
+    </div>
+    
+    <div id="history-list" class="space-y-3"></div>
+  </div>
+
+</main>
+
+
+<!-- ═══════════════════════════════════════════════ AUTH MODAL ═══ -->
+<div id="modal-backdrop"
+  class="hidden fixed inset-0 z-50 bg-stone-900/40 flex items-center justify-center p-4"
+  onclick="closeModalOnBg(event)">
+
+  <div id="modal-box"
+    class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-7 relative fade-in">
+
+    <!-- Close -->
+    <button onclick="closeModal()"
+      class="absolute top-4 right-4 text-stone-400 hover:text-stone-700 transition text-lg leading-none">✕</button>
+
+    <!-- Login panel -->
+    <div id="panel-login">
+      <h2 class="font-serif text-2xl text-stone-900 mb-1">Welcome back</h2>
+      <p class="text-sm text-stone-400 mb-6">Sign in to track your daily scores.</p>
+
+      <div class="space-y-3">
+        <input id="login-email" type="email" placeholder="Email"
+          class="w-full text-sm bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition"/>
+        <input id="login-password" type="password" placeholder="Password"
+          class="w-full text-sm bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition"
+          onkeydown="if(event.key==='Enter')doLogin()"/>
+        <p id="login-error" class="text-xs text-red-500 hidden"></p>
+        <button onclick="doLogin()"
+          class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm rounded-xl py-3 transition">
+          Sign in
+        </button>
+      </div>
+
+      <p class="text-xs text-center text-stone-400 mt-5">
+        No account?
+        <button onclick="switchPanel('register')" class="text-brand-600 font-semibold hover:underline">Create one</button>
+      </p>
+    </div>
+
+    <!-- Register panel -->
+    <div id="panel-register" class="hidden">
+      <h2 class="font-serif text-2xl text-stone-900 mb-1">Create account</h2>
+      <p class="text-sm text-stone-400 mb-6">Start tracking your food health today.</p>
+
+      <div class="space-y-3">
+        <input id="reg-username" type="text" placeholder="Username"
+          class="w-full text-sm bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition"/>
+        <input id="reg-email" type="email" placeholder="Email"
+          class="w-full text-sm bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition"/>
+        <input id="reg-password" type="password" placeholder="Password (min 6 chars)"
+          class="w-full text-sm bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition"
+          onkeydown="if(event.key==='Enter')doRegister()"/>
+        <p id="reg-error" class="text-xs text-red-500 hidden"></p>
+        <button onclick="doRegister()"
+          class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm rounded-xl py-3 transition">
+          Get started
+        </button>
+      </div>
+
+      <p class="text-xs text-center text-stone-400 mt-5">
+        Already have an account?
+        <button onclick="switchPanel('login')" class="text-brand-600 font-semibold hover:underline">Sign in</button>
+      </p>
+    </div>
+
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ SCRIPTS ═══ -->
+<script>
+// Prefer same-origin when served by Flask (recommended: open http://localhost:5000/).
+// Fallback to localhost when opened from file://.
+const API = (location.origin && location.origin.startsWith('http'))
+  ? location.origin
+  : 'http://localhost:5000';
+
+// ──────────────────────────────────────────────────────────
+// Auth state
+// ──────────────────────────────────────────────────────────
+let currentUser = null;
+let currentScanContext = "";
+
+async function safeJson(res) {
+  try { return await res.json(); }
+  catch { return null; }
+}
+
+async function verifySession() {
+  try {
+    const r = await fetch(`${API}/auth/me`, { credentials: 'include' });
+    const d = await safeJson(r) || {};
+    return !!d.logged_in;
+  } catch {
+    return false;
+  }
+}
+
+async function checkAuth() {
+  try {
+    const r = await fetch(`${API}/auth/me`, { credentials: 'include' });
+    const d = await safeJson(r) || {};
+    if (d.logged_in) setLoggedIn(d.username);
+    else             setLoggedOut();
+  } catch { setLoggedOut(); }
+}
+
+function setLoggedIn(username) {
+  currentUser = username;
+  document.getElementById('nav-guest').classList.add('hidden');
+  document.getElementById('nav-user').classList.remove('hidden');
+  document.getElementById('nav-user').classList.add('flex');
+  document.getElementById('nav-username').textContent = username;
+  document.getElementById('history-section').classList.remove('hidden');
+  loadTodayHistory();
+}
+
+function setLoggedOut() {
+  currentUser = null;
+  document.getElementById('nav-guest').classList.remove('hidden');
+  document.getElementById('nav-user').classList.add('hidden');
+  document.getElementById('nav-user').classList.remove('flex');
+  document.getElementById('daily-banner').classList.add('hidden');
+  document.getElementById('history-section').classList.add('hidden');
+}
+
+// ──────────────────────────────────────────────────────────
+// Modal helpers
+// ──────────────────────────────────────────────────────────
+function openModal(panel) {
+  document.getElementById('modal-backdrop').classList.remove('hidden');
+  switchPanel(panel);
+}
+function closeModal() {
+  document.getElementById('modal-backdrop').classList.add('hidden');
+}
+function closeModalOnBg(e) {
+  if (e.target === document.getElementById('modal-backdrop')) closeModal();
+}
+function switchPanel(name) {
+  ['login','register'].forEach(p => {
+    document.getElementById(`panel-${p}`).classList.toggle('hidden', p !== name);
+  });
+  ['login-error','reg-error'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.add('hidden'); el.textContent = '';
+  });
+}
+
+function showError(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+// ──────────────────────────────────────────────────────────
+// Auth actions
+// ──────────────────────────────────────────────────────────
+async function doLogin() {
+  const email    = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  if (!email || !password) return showError('login-error', 'Please fill in all fields.');
+  try {
+    const r = await fetch(`${API}/auth/login`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const d = await safeJson(r) || {};
+    if (!r.ok) return showError('login-error', d.error || `Login failed (${r.status}).`);
+    const ok = await verifySession();
+    if (!ok) {
+      return showError(
+        'login-error',
+        'Login succeeded but session was not saved. Open the app at http://localhost:5000/ and try again.'
+      );
+    }
+    closeModal();
+    setLoggedIn(d.username);
+  } catch { showError('login-error', 'Network error. Please make sure the backend is running and you opened the app at http://localhost:5000/.'); }
+}
+
+async function doRegister() {
+  const username = document.getElementById('reg-username').value.trim();
+  const email    = document.getElementById('reg-email').value.trim();
+  const password = document.getElementById('reg-password').value;
+  if (!username || !email || !password) return showError('reg-error', 'Please fill in all fields.');
+  try {
+    const r = await fetch(`${API}/auth/register`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, email, password })
+    });
+    const d = await safeJson(r) || {};
+    if (!r.ok) return showError('reg-error', d.error || `Registration failed (${r.status}).`);
+    const ok = await verifySession();
+    if (!ok) {
+      return showError(
+        'reg-error',
+        'Registered, but session was not saved. Open the app at http://localhost:5000/ and sign in again.'
+      );
+    }
+    closeModal();
+    setLoggedIn(d.username);
+  } catch { showError('reg-error', 'Network error. Please make sure the backend is running and you opened the app at http://localhost:5000/.'); }
+}
+
+async function doLogout() {
+  await fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'include' });
+  setLoggedOut();
+}
+
+// ──────────────────────────────────────────────────────────
+// OCR
+// ──────────────────────────────────────────────────────────
+async function handleImageUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const statusText = document.getElementById('upload-status');
+  const textArea   = document.getElementById('ingredient-input');
+  statusText.textContent = '⏳ Extracting text from image…';
+  textArea.value = 'Reading image data…';
+  const formData = new FormData();
+  formData.append('image', file);
+  try {
+    const r = await fetch(`${API}/ocr`, { method: 'POST', body: formData });
+    if (!r.ok) throw new Error('OCR failed. Check backend.');
+    const d = await r.json();
+    textArea.value = d.text;
+    statusText.textContent = '✅ Image processed! (Upload another?)';
+  } catch (err) {
+    alert(err.message);
+    textArea.value = '';
+    statusText.textContent = '❌ Error reading image. Please type ingredients.';
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+// Analyze
+// ──────────────────────────────────────────────────────────
+async function analyzeIngredients() {
+  const input   = document.getElementById('ingredient-input').value.trim();
+  const btn     = document.getElementById('analyze-btn');
+  const results = document.getElementById('results');
+
+  if (!input) { alert('Please enter some ingredients or upload an image first!'); return; }
+
+  btn.disabled = true;
+  btn.innerHTML = `<svg class="animate-spin w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/></svg> Analyzing…`;
+
+  try {
+    const r = await fetch(`${API}/analyze`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ingredients: input })
+    });
+    const data = await safeJson(r);
+    if (!r.ok) throw new Error((data && data.error) ? data.error : 'Server error. Make sure backend is running.');
+    if (!data) throw new Error('Unexpected server response (not JSON).');
+    renderResults(data);
+    if (currentUser && !data.saved_to_history) {
+      alert('This scan was analyzed but not saved to history. Please sign in again from http://localhost:5000/.');
+    }
+    results.classList.remove('hidden');
+    results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (currentUser) setTimeout(loadTodayHistory, 500);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3.104a9 9 0 1 1 0 17.792M12 8v4l2.5 2.5"/></svg> Analyze Health Score`;
+  }
+}
+
+function renderResults(data) {
+  const score = data.health_score;
+  const n     = data.total;
+
+  // Store context for chat
+  currentScanContext = `Score: ${score}/10, Ingredients: ${JSON.stringify(data.ingredients.map(i => i.name + ' (' + i.safety + ')'))}`;
+  
+  // Render AI Insights
+  document.getElementById('ai-health-summary').textContent = data.health_summary || "No summary available.";
+  document.getElementById('ai-alternatives').textContent = data.alternatives || "No alternatives suggested.";
+  
+  // Reset chat
+  document.getElementById('chat-history').innerHTML = '<div class="text-stone-500 italic">Ask any questions about this scanned item!</div>';
+  document.getElementById('chat-input').value = '';
+
+  // Ring
+  animateRing('result-ring', score);
+
+  // Score number + colour
+  const scoreEl = document.getElementById('result-score-num');
+  scoreEl.textContent = score;
+  scoreEl.className = 'font-serif text-xl font-bold ' + scoreColor(score);
+
+  document.getElementById('result-label').textContent    = scoreLabel(score);
+  document.getElementById('result-total-line').textContent = `${n} ingredient${n !== 1 ? 's' : ''} analyzed`;
+
+  // Stats
+  document.getElementById('stat-safe').textContent    = data.safe_count;
+  document.getElementById('stat-harmful').textContent = data.harmful_count;
+
+  const pct = v => n > 0 ? (v / n * 100).toFixed(1) : 0;
+  document.querySelector('#bar-safe div').style.width    = pct(data.safe_count) + '%';
+  document.querySelector('#bar-harmful div').style.width = pct(data.harmful_count) + '%';
+
+  // Ingredient list
+  const list = document.getElementById('ingredient-list');
+  list.innerHTML = '';
+
+  data.ingredients.forEach(item => {
+    const safety     = (item.safety || 'Unknown').toLowerCase();
+    const badgeClass = { safe: 'badge-safe', neutral: 'badge-neutral',
+                         harmful: 'badge-harmful', unknown: 'badge-unknown' }[safety] || 'badge-unknown';
+    const foundIn    = item.found_in ? `<p class="text-xs text-stone-400 mt-0.5">Found in: ${item.found_in}</p>` : '';
+    const details    = item.details  ? `<p class="text-xs text-stone-500 mt-1 italic">${item.details}</p>` : '';
+    const enumBadge  = item.e_number
+      ? `<span class="ml-1.5 text-xs bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded font-mono">${item.e_number}</span>`
+      : '';
+
+    list.insertAdjacentHTML('beforeend', `
+      <div class="px-5 py-4 flex items-start justify-between gap-4 hover:bg-stone-50/70 transition">
+        <div class="min-w-0">
+          <div class="flex items-center flex-wrap gap-1">
+            <span class="font-medium text-sm text-stone-800">${item.name || item.input}</span>
+            ${enumBadge}
+          </div>
+          <p class="text-xs text-stone-400 mt-0.5">${item.category || 'Unknown category'}</p>
+          ${details}
+          ${foundIn}
+        </div>
+        <span class="flex-shrink-0 text-xs font-semibold px-3 py-1 rounded-full ${badgeClass}">
+          ${item.safety || 'Unknown'}
+        </span>
+      </div>
+    `);
+  });
+}
+
+// ──────────────────────────────────────────────────────────
+// Today's history
+// ──────────────────────────────────────────────────────────
+async function loadTodayHistory() {
+  try {
+    const r = await fetch(`${API}/api/history`, { credentials: 'include' });
+    if (!r.ok) return;
+    const d = await safeJson(r);
+    if (!d) return;
+    renderDailyBanner(d.full_day_health_score, d.today_scans.length);
+    renderHistory(d.today_scans);
+  } catch {}
+}
+
+function renderDailyBanner(score, count) {
+  const banner = document.getElementById('daily-banner');
+  if (score === null) { banner.classList.add('hidden'); return; }
+
+  banner.classList.remove('hidden');
+  animateRing('daily-ring', score);
+
+  const numEl = document.getElementById('daily-score-num');
+  numEl.textContent = score;
+  numEl.className   = 'font-serif text-xl font-bold ' + scoreColor(score);
+
+  document.getElementById('daily-label').textContent =
+    `Your day score is ${score}/10 — ${scoreLabel(score)}`;
+  document.getElementById('daily-sub').textContent =
+    `Based on ${count} scan${count !== 1 ? 's' : ''} today`;
+}
+
+function renderHistory(entries) {
+  const section = document.getElementById('history-section');
+  const list    = document.getElementById('history-list');
+  const counter = document.getElementById('history-count');
+
+  if (!entries || entries.length === 0) {
+    section.classList.remove('hidden');
+    counter.textContent = '0 scans today';
+    list.innerHTML = `
+      <div class="bg-white border border-stone-200 rounded-xl p-5 shadow-sm">
+        <p class="text-sm text-stone-600 font-medium">No scans yet today</p>
+        <p class="text-xs text-stone-400 mt-1">Analyze an ingredient list to start building your daily history.</p>
+      </div>
+    `;
+    return;
+  }
+
+  section.classList.remove('hidden');
+  counter.textContent = `${entries.length} scan${entries.length !== 1 ? 's' : ''} today`;
+  list.innerHTML = '';
+
+  entries.forEach(entry => {
+    const preview = entry.ingredients.length > 60
+      ? entry.ingredients.slice(0, 60) + '…'
+      : entry.ingredients;
+
+    const scoreCol = scoreColor(entry.health_score);
+    list.insertAdjacentHTML('beforeend', `
+      <div class="bg-white border border-stone-200 rounded-xl p-4 shadow-sm flex items-center justify-between gap-4 hover:border-stone-300 transition">
+        <div class="min-w-0">
+          <p class="text-xs text-stone-400 mb-1">${entry.created_at}</p>
+          <p class="text-sm text-stone-700 truncate">${preview}</p>
+          <div class="flex gap-3 mt-1.5 text-xs">
+            <span class="badge-safe rounded-full px-2 py-0.5">${entry.safe_count} safe</span>
+            <span class="badge-neutral rounded-full px-2 py-0.5">${entry.neutral_count} neutral</span>
+            <span class="badge-harmful rounded-full px-2 py-0.5">${entry.harmful_count} harmful</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 flex-shrink-0">
+          <div class="text-right">
+            <span class="font-serif text-2xl font-bold ${scoreCol}">${entry.health_score}</span>
+            <span class="text-xs text-stone-400">/10</span>
+          </div>
+          <button onclick="deleteEntry(${entry.id}, this)"
+            class="text-stone-300 hover:text-red-400 transition text-sm leading-none" title="Delete">
+            ✕
+          </button>
+        </div>
+      </div>
+    `);
+  });
+}
+
+async function deleteEntry(id, btn) {
+  if (!confirm('Remove this entry from today\'s history?')) return;
+  try {
+    const r = await fetch(`${API}/history/entry/${id}`, {
+      method: 'DELETE', credentials: 'include'
+    });
+    if (r.ok) loadTodayHistory();
+  } catch {}
+}
+
+// ──────────────────────────────────────────────────────────
+// Dietitian AI
+// ──────────────────────────────────────────────────────────
+async function sendChatMessage() {
+  const input = document.getElementById('chat-input');
+  const btn = document.getElementById('chat-btn');
+  const history = document.getElementById('chat-history');
+  const msg = input.value.trim();
+  
+  if (!msg) return;
+  
+  // Append user msg
+  history.insertAdjacentHTML('beforeend', `<div class="text-right"><span class="inline-block bg-stone-100 text-stone-800 px-3 py-1.5 rounded-2xl rounded-br-sm max-w-[85%]">${msg}</span></div>`);
+  input.value = '';
+  history.scrollTop = history.scrollHeight;
+  
+  btn.disabled = true;
+  btn.textContent = '...';
+  
+  try {
+    const r = await fetch(`${API}/api/chat`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg, context: currentScanContext })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error getting reply');
+    
+    history.insertAdjacentHTML('beforeend', `<div class="text-left"><span class="inline-block bg-brand-100 text-brand-900 px-3 py-1.5 rounded-2xl rounded-bl-sm max-w-[85%]">${d.reply}</span></div>`);
+  } catch (err) {
+    history.insertAdjacentHTML('beforeend', `<div class="text-left"><span class="inline-block bg-red-100 text-red-900 px-3 py-1.5 rounded-2xl rounded-bl-sm text-xs">Error: ${err.message}</span></div>`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Ask';
+    history.scrollTop = history.scrollHeight;
+  }
+}
+
+async function getWeeklySummary() {
+  const btn = document.getElementById('weekly-btn');
+  const container = document.getElementById('weekly-summary-container');
+  const textEl = document.getElementById('weekly-summary-text');
+  
+  btn.disabled = true;
+  btn.textContent = 'Generating...';
+  container.classList.remove('hidden');
+  textEl.textContent = 'Analyzing your past 7 days of scans...';
+  
+  try {
+    const r = await fetch(`${API}/api/weekly_summary`, { credentials: 'include' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error getting weekly summary');
+    
+    textEl.textContent = d.summary;
+  } catch (err) {
+    textEl.textContent = `Error: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Refresh Analysis';
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+// Helpers
+// ──────────────────────────────────────────────────────────
+function animateRing(id, score) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const circumference = 283;
+  const offset = circumference - (score / 10) * circumference;
+  const color = score >= 7 ? '#22c55e' : score >= 4 ? '#f59e0b' : '#ef4444';
+  el.style.stroke = color;
+  el.style.strokeDashoffset = circumference;
+  el.getBoundingClientRect(); // force reflow
+  el.style.transition = 'stroke-dashoffset 1s cubic-bezier(0.4,0,0.2,1)';
+  el.style.strokeDashoffset = offset;
+}
+
+function scoreColor(score) {
+  if (score >= 7) return 'score-high';
+  if (score >= 4) return 'score-mid';
+  return 'score-low';
+}
+
+function scoreLabel(score) {
+  if (score >= 8) return '🌿 Excellent — mostly clean ingredients';
+  if (score >= 6) return '👍 Good — a few things to note';
+  if (score >= 4) return '⚠️ Moderate — several additives detected';
+  return '🚨 Poor — high additive load';
+}
+
+// ──────────────────────────────────────────────────────────
+// Init
+// ──────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', checkAuth);
+</script>
+
+</body>
+</html>
